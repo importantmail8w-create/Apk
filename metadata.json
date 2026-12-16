@@ -1,0 +1,6 @@
+{
+  "name": "Prism Block",
+  "description": "High-graphic block puzzle game with Google Sign-In, cloud coin wallet, 7-day daily rewards, global leaderboard, and Google Play in-app coin packs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

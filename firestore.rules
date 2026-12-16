@@ -1,0 +1,226 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared security primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isAllowedProduct(productId) {
+      return productId in [
+        'prism_coins_100',
+        'prism_coins_101',
+        'prism_coins_200',
+        'prism_coins_201',
+        'prism_coins_300',
+        'prism_coins_301',
+        'prism_coins_400',
+        'prism_coins_401',
+        'prism_coins_421',
+        'prism_coins_1000'
+      ];
+    }
+
+    // Validation helper for PlayerProfile (/users/{userId})
+    function isValidPlayerProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'email', 'coins', 'highScore',
+          'gamesPlayed', 'linesCleared', 'bestCombo', 'dailyStreak',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'displayName', 'email', 'photoUrl', 'coins', 'highScore',
+          'gamesPlayed', 'linesCleared', 'bestCombo', 'dailyStreak',
+          'lastDailyClaimAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.coins is int && data.coins >= 0 && data.coins <= 10000000 &&
+        data.highScore is int && data.highScore >= 0 && data.highScore <= 100000000 &&
+        data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 1000000 &&
+        data.linesCleared is int && data.linesCleared >= 0 && data.linesCleared <= 10000000 &&
+        data.bestCombo is int && data.bestCombo >= 0 && data.bestCombo <= 1000 &&
+        data.dailyStreak is int && data.dailyStreak >= 0 && data.dailyStreak <= 7 &&
+        (!('lastDailyClaimAt' in data) || isValidTimestamp(data.lastDailyClaimAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Validation helper for PurchaseRecord (/users/{userId}/purchases/{purchaseId})
+    function isValidPurchaseRecord(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'productId', 'orderId', 'purchaseTokenHash',
+          'coinsGranted', 'priceTierUsd', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'productId', 'orderId', 'purchaseTokenHash',
+          'coinsGranted', 'priceTierUsd', 'createdAt'
+        ]) &&
+        data.userId is string && data.userId == userId &&
+        data.productId is string && isAllowedProduct(data.productId) &&
+        data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128 &&
+        data.purchaseTokenHash is string && data.purchaseTokenHash.size() >= 16 && data.purchaseTokenHash.size() <= 128 &&
+        data.coinsGranted is int && data.coinsGranted >= 1 && data.coinsGranted <= 25000 &&
+        data.priceTierUsd is string && data.priceTierUsd.size() >= 1 && data.priceTierUsd.size() <= 20 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // Validation helper for LeaderboardEntry (/leaderboard/{entryId})
+    function isValidLeaderboardEntry(data, entryId) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'highScore', 'bestCombo',
+          'linesCleared', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'displayName', 'photoUrl', 'highScore', 'bestCombo',
+          'linesCleared', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == entryId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.highScore is int && data.highScore >= 0 && data.highScore <= 100000000 &&
+        data.bestCombo is int && data.bestCombo >= 0 && data.bestCombo <= 1000 &&
+        data.linesCleared is int && data.linesCleared >= 0 && data.linesCleared <= 10000000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Private player profile & wallet
+    match /users/{userId} {
+      // Strictly owner-only read; never allow listing all users (PII protection)
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      // Initial profile creation (starter bonus capped at 250 coins, zero stats)
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidPlayerProfile(incoming(), userId) &&
+                       incoming().coins <= 250 &&
+                       incoming().highScore == 0 &&
+                       incoming().gamesPlayed == 0 &&
+                       incoming().linesCleared == 0 &&
+                       incoming().bestCombo == 0 &&
+                       incoming().dailyStreak == 0 &&
+                       !('lastDailyClaimAt' in incoming());
+
+      // Action-partitioned updates with anti-tamper delta guards
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidPlayerProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Sync game progress & earned match coins (bounded per-match delta)
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'highScore', 'gamesPlayed', 'linesCleared', 'bestCombo', 'coins', 'updatedAt'
+                           ]) &&
+                           incoming().highScore >= existing().highScore &&
+                           incoming().gamesPlayed >= existing().gamesPlayed &&
+                           incoming().linesCleared >= existing().linesCleared &&
+                           incoming().bestCombo >= existing().bestCombo &&
+                           incoming().coins >= existing().coins &&
+                           (incoming().coins - existing().coins) <= 500
+                         ) ||
+                         // Action 2: Spend coins on in-game power-ups
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'updatedAt']) &&
+                           incoming().coins < existing().coins &&
+                           incoming().coins >= 0
+                         ) ||
+                         // Action 3: Claim daily reward (20-hour cooldown enforced by server request.time)
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'coins', 'dailyStreak', 'lastDailyClaimAt', 'updatedAt'
+                           ]) &&
+                           'lastDailyClaimAt' in incoming() &&
+                           isValidTimestamp(incoming().lastDailyClaimAt) &&
+                           (
+                             !('lastDailyClaimAt' in existing()) ||
+                             request.time >= existing().lastDailyClaimAt + duration.value(20, 'h')
+                           ) &&
+                           incoming().dailyStreak >= 1 &&
+                           incoming().dailyStreak <= 7 &&
+                           incoming().coins > existing().coins &&
+                           (incoming().coins - existing().coins) <= 1000
+                         ) ||
+                         // Action 4: Credit coins from an immutable Play Billing purchase record
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'updatedAt']) &&
+                           incoming().coins > existing().coins &&
+                           (incoming().coins - existing().coins) <= 25000
+                         ) ||
+                         // Action 5: Refresh Google display name / photoUrl
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'photoUrl', 'email', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if false;
+
+      // Immutable purchase ledger subcollection
+      match /purchases/{purchaseId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(purchaseId) &&
+                         isValidPurchaseRecord(incoming(), userId);
+        allow update, delete: if false;
+      }
+    }
+
+    // Public global leaderboard (zero PII; list requires non-negative highScore alignment)
+    match /leaderboard/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId);
+      allow list: if isSignedIn() && resource.data.highScore >= 0;
+
+      allow create: if isOwner(entryId) &&
+                       isValidId(entryId) &&
+                       isValidLeaderboardEntry(incoming(), entryId);
+
+      allow update: if isOwner(entryId) &&
+                       isValidId(entryId) &&
+                       isValidLeaderboardEntry(incoming(), entryId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().highScore >= existing().highScore &&
+                       incoming().linesCleared >= existing().linesCleared &&
+                       incoming().bestCombo >= existing().bestCombo &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'photoUrl', 'highScore', 'bestCombo', 'linesCleared', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(entryId) && isValidId(entryId);
+    }
+  }
+}

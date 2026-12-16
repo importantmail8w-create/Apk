@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Authenticated player wallet, stats, and daily reward state.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email (private to owner)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional Google profile avatar URL."
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Current coin balance."
+        },
+        "highScore": {
+          "type": "integer",
+          "description": "Highest single-run block puzzle score."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total completed or synced games."
+        },
+        "linesCleared": {
+          "type": "integer",
+          "description": "Total rows and columns cleared."
+        },
+        "bestCombo": {
+          "type": "integer",
+          "description": "Highest combo streak achieved."
+        },
+        "dailyStreak": {
+          "type": "integer",
+          "description": "Current daily reward cycle day (0 to 7)."
+        },
+        "lastDailyClaimAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last daily reward claim (FieldValue.serverTimestamp())."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "coins",
+        "highScore",
+        "gamesPlayed",
+        "linesCleared",
+        "bestCombo",
+        "dailyStreak",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PurchaseRecord": {
+      "title": "PurchaseRecord",
+      "description": "Immutable ledger of verified Google Play Billing coin pack purchases.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the purchaser."
+        },
+        "productId": {
+          "type": "string",
+          "description": "Google Play Console one-time product ID."
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Google Play order identifier."
+        },
+        "purchaseTokenHash": {
+          "type": "string",
+          "description": "SHA-256 hash of the Play purchase token for idempotency."
+        },
+        "coinsGranted": {
+          "type": "integer",
+          "description": "Coins credited from this purchase."
+        },
+        "priceTierUsd": {
+          "type": "string",
+          "description": "Formatted USD price tier label."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server purchase record timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "productId",
+        "orderId",
+        "purchaseTokenHash",
+        "coinsGranted",
+        "priceTierUsd",
+        "createdAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII leaderboard ranking entry.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player public display name."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional avatar URL."
+        },
+        "highScore": {
+          "type": "integer",
+          "description": "Player best score."
+        },
+        "bestCombo": {
+          "type": "integer",
+          "description": "Player best combo streak."
+        },
+        "linesCleared": {
+          "type": "integer",
+          "description": "Player total lines cleared."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "highScore",
+        "bestCombo",
+        "linesCleared",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerProfile"
+      },
+      "description": "Private player profile, wallet, and daily reward tracking."
+    },
+    "/users/{userId}/purchases/{purchaseId}": {
+      "schema": {
+        "$ref": "#/entities/PurchaseRecord"
+      },
+      "description": "Immutable Google Play purchase ledger scoped to owner."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Public global leaderboard ranked by highScore (zero PII)."
+    }
+  }
+}
